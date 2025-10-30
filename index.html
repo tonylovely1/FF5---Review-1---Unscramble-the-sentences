@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Review FAF 5: Sắp xếp Câu (Sentence Scramble)</title>
+    <!-- Tải Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Thiết lập cấu hình Tailwind và Font Inter -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        
+        /* Style chung cho viên gạch (từ/dấu câu) */
+        .word-tile {
+            cursor: grab;
+            transition: transform 0.15s ease-out, box-shadow 0.15s ease-out, background-color 0.2s;
+            line-height: 1.5;
+            white-space: nowrap;
+            /* Thêm độ sâu cho viên gạch */
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+            /* Đảm bảo nó không bị collapse khi kéo ra */
+            min-width: 40px; 
+            text-align: center;
+        }
+        .word-tile:active {
+            cursor: grabbing;
+            box-shadow: 0 15px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            transform: scale(1.05);
+        }
+
+        /* Định nghĩa style cho Word Tile - MỚI */
+        .bank-tile {
+            background-color: #4f46e5; /* Màu Indigo đậm */
+            color: white;
+            font-weight: 700;
+            border: 1px solid #3730a3;
+        }
+        
+        /* Định nghĩa style cho Word Tile ĐÃ THẢ - MỚI (chỉ là nền trắng/border) */
+        .sentence-tile {
+            background-color: #ffffff;
+            color: #1e40af; /* Text màu xanh dương đậm */
+            font-weight: 600;
+            border: 2px solid #6366f1; /* Border màu Indigo */
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
+        }
+
+        /* Vùng thả (Drop Zone Container) */
+        #drop-zone-container {
+            min-height: 60px; /* Đảm bảo đủ không gian */
+            border: 2px solid #a5b4fc; /* Viền xanh pastel */
+            border-radius: 0.75rem;
+            padding: 1rem;
+            background-color: #ffffff; /* Nền trắng sạch sẽ */
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px; /* Khoảng cách giữa các từ */
+            transition: background-color 0.2s, border-color 0.2s;
+        }
+        
+        /* Hiệu ứng khi kéo qua vùng chứa */
+        #drop-zone-container.drag-over {
+            background-color: #eef2ff; /* Xanh rất nhạt */
+            border-color: #4f46e5;
+        }
+
+        /* Phản hồi Correct/Incorrect */
+        .correct {
+            background-color: #10b981 !important; /* Xanh lá đậm */
+            color: white !important;
+            border-color: #059669 !important;
+            box-shadow: none !important;
+        }
+        .incorrect {
+            background-color: #fca5a5 !important; /* Đỏ nhạt */
+            color: #7f1d1d !important;
+            border-color: #ef4444 !important;
+        }
+
+        /* Style cho nút bị disabled */
+        button:disabled {
+            cursor: not-allowed;
+            opacity: 0.6;
+            transform: none !important;
+            box-shadow: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4">
+
+    <!-- Tiêu đề và Đồng hồ bấm giờ -->
+    <header class="w-full max-w-4xl mb-6 bg-white shadow-xl rounded-xl p-4 flex flex-col sm:flex-row justify-between items-center sticky top-4 z-10 border-t-4 border-indigo-500">
+        <h1 class="text-xl sm:text-2xl font-extrabold text-indigo-700 mb-2 sm:mb-0">
+            Sắp xếp Câu (Sentence Scramble)
+        </h1>
+        <div id="timer" class="text-3xl font-mono font-bold text-gray-800 bg-gray-100 px-4 py-2 rounded-lg shadow-inner">
+            00:00
+        </div>
+    </header>
+
+    <!-- Khu vực Trò chơi Chính -->
+    <main class="w-full max-w-4xl bg-white p-6 md:p-8 rounded-xl shadow-2xl">
+        <div id="game-info" class="text-center mb-6">
+            <div id="progress" class="text-lg font-semibold text-gray-500">Câu 1/10</div>
+            <!-- Bỏ phần hiển thị icon -->
+            <div id="status-message" class="h-8 text-xl font-bold mt-2"></div>
+        </div>
+
+        <!-- Vùng thả Câu (Drop Zone Container) - LÀ VÙNG THẢ CHÍNH -->
+        <h3 class="text-lg font-semibold text-gray-700 mb-3">Sắp xếp các từ vào dòng dưới đây:</h3>
+        <div id="drop-zone-container" class="mb-8">
+            <!-- Các từ đã thả sẽ được thêm vào đây, không cần ô thả cố định -->
+        </div>
+
+        <!-- Ngân hàng Từ (Word Bank) -->
+        <div class="text-center mb-8 mt-8">
+            <h3 class="text-lg font-semibold text-gray-700 mb-4">Kho Từ Vựng (Kéo và Thả)</h3>
+            <div id="word-bank" class="flex flex-wrap justify-center gap-3 bg-indigo-50 p-6 rounded-xl shadow-inner min-h-[80px]">
+                <!-- Từ draggable sẽ được tạo bằng JS tại đây -->
+            </div>
+        </div>
+
+        <!-- Khu vực Kiểm tra và Hành động -->
+        <div id="action-area" class="flex justify-center mt-6 space-x-4 flex-wrap gap-3">
+            <button id="speak-button" class="px-6 py-3 bg-purple-600 text-white font-bold text-lg rounded-lg shadow-md hover:bg-purple-700 transition duration-150 transform hover:scale-105">
+                🔊 Nghe Câu Đúng
+            </button>
+            <button id="reset-button" class="px-6 py-3 bg-yellow-500 text-gray-800 font-bold text-lg rounded-lg shadow-md hover:bg-yellow-600 transition duration-150 transform hover:scale-105">
+                🔄 Xáo Trộn Lại
+            </button>
+            <button id="check-button" class="px-8 py-3 bg-green-600 text-white font-bold text-lg rounded-lg shadow-md hover:bg-green-700 transition duration-150 transform hover:scale-105" disabled>
+                ✅ Check Câu
+            </button>
+        </div>
+
+        <!-- Modal Kết quả -->
+        <div id="result-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-50">
+            <div class="bg-white p-8 rounded-xl shadow-2xl max-w-md w-full text-center">
+                <div id="modal-icon" class="text-6xl mb-4"></div>
+                <h2 id="modal-title" class="text-3xl font-bold text-gray-800 mb-4"></h2>
+                <p id="modal-message" class="text-lg text-gray-600 mb-6"></p>
+                <button id="modal-close-button" class="px-6 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition">
+                    Tiếp tục
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Dữ liệu Câu Cụ thể (Đã thêm 5 câu mới, tổng cộng 10 câu)
+        const SENTENCES = [
+          // 5 câu cũ (1-5)
+          { id: 1, sentence: "He gets up at six thirty." },
+          { id: 2, sentence: "I usually listen to music at home." },
+          { id: 3, sentence: "She sometimes watches TV." },
+          { id: 4, sentence: "Do you ever go to the movie theater?" },
+          { id: 5, sentence: "We need some bean sprouts for the dish." },
+          // 5 câu mới (6-10)
+          { id: 6, sentence: "The library is next to the bank." }, // Giới từ chỉ nơi chốn
+          { id: 7, sentence: "My brother is taller than me." }, // So sánh hơn
+          { id: 8, sentence: "Can you pass me the remote control?" }, // Vật dụng hàng ngày
+          { id: 9, sentence: "What time do you usually eat lunch?" }, // Hỏi về thói quen/thời gian
+          { id: 10, sentence: "This is my mom's favorite book." } // Sở hữu
+        ];
+
+        let currentSentenceIndex = 0;
+        let timerInterval;
+        let startTime;
+        let gameRunning = false;
+        let correctSentenceParts = []; 
+        let draggedData = null; 
+
+        const $ = selector => document.querySelector(selector);
+        const $$ = selector => document.querySelectorAll(selector);
+
+        // --- UTILITY & SETUP ---
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        function formatTime(seconds) {
+            const minutes = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+        
+        // --- TTS LOGIC ---
+        let speechSynth = window.speechSynthesis;
+        let englishVoice = null;
+
+        function getEnglishVoice() {
+            if (englishVoice) return englishVoice;
+            const voices = speechSynth.getVoices();
+            englishVoice = voices.find(voice => voice.lang === 'en-US') ||
+                           voices.find(voice => voice.lang.startsWith('en')) ||
+                           voices[0];
+            return englishVoice;
+        }
+        if (speechSynth.onvoiceschanged !== undefined) {
+            speechSynth.onvoiceschanged = getEnglishVoice;
+        }
+
+        function speakCurrentSentence() {
+            if (!speechSynth || speechSynth.speaking || !gameRunning) return;
+
+            const sentenceToSpeak = SENTENCES[currentSentenceIndex].sentence;
+
+            const speakButton = $('#speak-button');
+            speakButton.disabled = true;
+            speakButton.textContent = '🔊 Đang nói...';
+
+            const utterance = new SpeechSynthesisUtterance(sentenceToSpeak);
+            utterance.lang = 'en-US';
+            utterance.voice = getEnglishVoice();
+            utterance.rate = 0.9;
+
+            utterance.onend = () => {
+                speakButton.textContent = '🔊 Nghe Câu Đúng';
+                speakButton.disabled = false;
+            };
+            utterance.onerror = () => {
+                speakButton.textContent = '🔊 Nghe Câu Đúng';
+                speakButton.disabled = false;
+            };
+
+            speechSynth.speak(utterance);
+        }
+
+        // --- TIMER LOGIC ---
+
+        function startTimer() {
+            if (gameRunning) return;
+            gameRunning = true;
+            startTime = Date.now();
+
+            timerInterval = setInterval(() => {
+                const elapsedSeconds = Math.floor((Date.now() - startTime) / 1000);
+                $('#timer').textContent = formatTime(elapsedSeconds);
+            }, 1000);
+        }
+
+        function stopTimer() {
+            clearInterval(timerInterval);
+            gameRunning = false;
+        }
+
+        // --- DRAG AND DROP LOGIC ---
+        
+        // Lấy từ ID của tile đã thả để tái tạo nó trong bank
+        function getSentenceTiles() {
+            // Trả về một mảng các đối tượng {id: string, text: string}
+            return Array.from($('#drop-zone-container').children).map(tile => ({
+                id: tile.id,
+                text: tile.textContent.trim()
+            }));
+        }
+
+        function handleDragStart(e) {
+            const sourceElement = e.target;
+            
+            if (!sourceElement.classList.contains('word-tile')) {
+                e.preventDefault();
+                return;
+            }
+
+            const word = sourceElement.textContent.trim();
+            const sourceId = sourceElement.id;
+            
+            draggedData = {
+                word: word,
+                sourceId: sourceId,
+                sourceElement: sourceElement,
+            };
+
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', word);
+
+            setTimeout(() => sourceElement.classList.add('opacity-40'), 0);
+        }
+
+        function handleDragEnd(e) {
+            if (e.target) {
+                e.target.classList.remove('opacity-40');
+            }
+            draggedData = null;
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            
+            const dropTarget = e.target.closest('#drop-zone-container') || e.target.closest('#word-bank');
+            
+            // Xử lý hiệu ứng drag-over cho vùng chứa
+            $('#drop-zone-container').classList.remove('drag-over');
+            $('#word-bank').classList.remove('drag-over');
+
+            if (dropTarget) {
+                 dropTarget.classList.add('drag-over');
+            }
+        }
+        
+        function createNewTile(word, prefix = 'bank') {
+            const tile = document.createElement('div');
+            tile.id = `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+            
+            let classes = 'word-tile px-4 py-2 rounded-full shadow-lg select-none text-sm md:text-base hover:shadow-xl';
+            if (prefix === 'bank') {
+                classes += ' bank-tile';
+            } else if (prefix === 'sentence') {
+                classes += ' sentence-tile';
+            }
+            
+            tile.className = classes;
+            tile.textContent = word;
+            tile.draggable = true;
+            tile.addEventListener('dragstart', handleDragStart);
+            tile.addEventListener('dragend', handleDragEnd);
+            return tile;
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            
+            $('#drop-zone-container').classList.remove('drag-over');
+            $('#word-bank').classList.remove('drag-over');
+            
+            const dropTarget = e.target.closest('#drop-zone-container') || e.target.closest('#word-bank');
+            if (!dropTarget || !draggedData) return;
+
+            const droppedWord = draggedData.word;
+            const sourceElement = draggedData.sourceElement;
+            const sourceId = draggedData.sourceId;
+            
+            if (sourceElement) {
+                sourceElement.classList.remove('opacity-40');
+            }
+            
+            // --- 1. Xử lý NGUỒN (luôn xóa từ nguồn) ---
+            sourceElement.remove();
+
+            // --- 2. Xử lý ĐÍCH ---
+
+            // Kéo về Ngân hàng (Chỉ xảy ra nếu nguồn là Sentence Tile)
+            if (dropTarget.id === 'word-bank') {
+                if (sourceId.startsWith('sentence-')) {
+                    const newTile = createNewTile(droppedWord, 'bank');
+                    dropTarget.appendChild(newTile);
+                }
+            } 
+            // Kéo vào Vùng thả Câu
+            else if (dropTarget.id === 'drop-zone-container') {
+                const newTile = createNewTile(droppedWord, 'sentence');
+                
+                // --- Logic tìm vị trí thả (Chèn vào vị trí gần nhất) ---
+                
+                // Tìm tile gần nhất mà con trỏ đang ở trên
+                const targetTile = e.target.closest('.sentence-tile');
+                
+                if (targetTile && targetTile.closest('#drop-zone-container')) {
+                    // Nếu thả lên một tile khác trong câu, chèn trước hoặc sau tile đó
+                    const rect = targetTile.getBoundingClientRect();
+                    const dropX = e.clientX;
+                    
+                    if (dropX < rect.left + rect.width / 2) {
+                        // Nửa bên trái: chèn trước
+                        dropTarget.insertBefore(newTile, targetTile);
+                    } else {
+                        // Nửa bên phải: chèn sau
+                        dropTarget.insertBefore(newTile, targetTile.nextSibling);
+                    }
+                } else {
+                    // Thả vào khoảng trống trong container: chèn cuối
+                    dropTarget.appendChild(newTile);
+                }
+            }
+
+            updateCheckButtonStatus();
+            draggedData = null; 
+        }
+        
+        // Gắn tất cả sự kiện kéo và thả
+        function attachGlobalDragListeners() {
+            // Ngân hàng từ (và các từ trong đó)
+            $('#word-bank').addEventListener('dragover', handleDragOver);
+            $('#word-bank').addEventListener('drop', handleDrop);
+
+            // Vùng thả câu (và các từ trong đó)
+            const dropContainer = $('#drop-zone-container');
+            dropContainer.addEventListener('dragover', handleDragOver);
+            dropContainer.addEventListener('drop', handleDrop);
+        }
+
+        // --- GAME LOGIC ---
+
+        /** Tách câu thành các từ/dấu câu, giữ nguyên chữ hoa đầu câu và tách dấu cuối */
+        function splitSentence(sentence) {
+            // Sử dụng regex để tách từ (bao gồm cả 'word's và 'word.'s) và dấu câu (., ?, !)
+            const parts = sentence.match(/(\w+'?\w*|[.,!?])/g) || [];
+            return parts;
+        }
+
+        function loadWord(index) {
+            if (index >= SENTENCES.length) {
+                finishGame();
+                return;
+            }
+
+            const currentSentenceData = SENTENCES[index];
+            const sentence = currentSentenceData.sentence;
+            
+            // Phân tách câu gốc để tạo danh sách từ vựng và kiểm tra
+            correctSentenceParts = splitSentence(sentence);
+            
+            const partsToShuffle = [...correctSentenceParts];
+            const shuffledParts = shuffleArray(partsToShuffle);
+
+            // Reset trạng thái
+            $('#status-message').textContent = '';
+            updateCheckButtonStatus();
+            setInteractivity(true);
+            
+            if (speechSynth.speaking) {
+                speechSynth.cancel();
+            }
+
+            // Cập nhật thông tin
+            $('#progress').textContent = `Câu ${index + 1}/${SENTENCES.length}`;
+
+            // Xây dựng Ngân hàng Từ
+            const wordBankContainer = $('#word-bank');
+            wordBankContainer.innerHTML = '';
+
+            shuffledParts.forEach(part => {
+                const tile = createNewTile(part, 'bank');
+                wordBankContainer.appendChild(tile);
+            });
+
+            // Reset Vùng thả Câu
+            $('#drop-zone-container').innerHTML = '';
+            
+            attachGlobalDragListeners();
+        }
+
+        function checkWord() {
+            const currentSentenceTiles = getSentenceTiles();
+            
+            // 1. Kiểm tra xem đã đủ từ chưa
+            if (currentSentenceTiles.length !== correctSentenceParts.length) {
+                showModal('❓', 'Chưa hoàn thành', `Bạn cần sắp xếp đủ ${correctSentenceParts.length} phần của câu.`);
+                return;
+            }
+
+            // 2. Lấy câu đã đoán
+            const guessedParts = currentSentenceTiles.map(tile => tile.text);
+            
+            // 3. So sánh từng phần tử (case sensitive)
+            const isCorrect = guessedParts.every((word, i) => word === correctSentenceParts[i]);
+
+            if (isCorrect) {
+                handleCorrect();
+            } else {
+                handleIncorrect();
+            }
+        }
+
+        function handleCorrect() {
+            const sentence = SENTENCES[currentSentenceIndex].sentence;
+            
+            // Hiệu ứng Correct mới: Xanh lá đậm
+            $$('#drop-zone-container .word-tile').forEach(el => {
+                el.classList.remove('sentence-tile');
+                el.classList.add('correct');
+            });
+            
+            $('#status-message').textContent = `✅ Chính xác! (${sentence})`;
+            $('#status-message').className = 'h-8 text-xl font-bold mt-2 text-green-700';
+            
+            setInteractivity(false);
+
+            currentSentenceIndex++;
+            
+            if (currentSentenceIndex < SENTENCES.length) {
+                showModal('🥳', 'Chính xác!', `Tuyệt vời! Câu tiếp theo sẽ được tải.`, true);
+            } else {
+                finishGame();
+            }
+        }
+
+        function handleIncorrect() {
+            $('#status-message').textContent = '❌ Sai rồi. Kiểm tra chữ hoa, dấu câu và thứ tự nhé!';
+            $('#status-message').className = 'h-8 text-xl font-bold mt-2 text-red-600';
+
+            // Hiệu ứng cảnh báo: Đỏ nhạt
+            $$('#drop-zone-container .word-tile').forEach(el => {
+                el.classList.add('incorrect');
+                setTimeout(() => {
+                    el.classList.remove('incorrect');
+                }, 1000);
+            });
+        }
+        
+        function setInteractivity(isEnabled) {
+            $('#check-button').disabled = !isEnabled;
+            $('#reset-button').disabled = !isEnabled;
+            $('#speak-button').disabled = !isEnabled;
+            
+            $$('.word-tile').forEach(tile => {
+                tile.draggable = isEnabled;
+                tile.style.cursor = isEnabled ? 'grab' : 'not-allowed';
+            });
+        }
+
+        function updateCheckButtonStatus() {
+            const currentSentenceTiles = getSentenceTiles();
+            const isReady = currentSentenceTiles.length === correctSentenceParts.length;
+            
+            const checkButton = $('#check-button');
+            checkButton.disabled = !isReady;
+            checkButton.classList.toggle('bg-green-600', isReady);
+            checkButton.classList.toggle('hover:bg-green-700', isReady);
+            checkButton.classList.toggle('bg-gray-400', !isReady);
+            checkButton.classList.toggle('hover:bg-gray-400', !isReady);
+            checkButton.classList.toggle('transform', isReady);
+            checkButton.classList.toggle('hover:scale-105', isReady);
+        }
+
+        function showModal(icon, title, message, isSuccess = false) {
+            $('#modal-icon').textContent = icon;
+            $('#modal-title').textContent = title;
+            $('#modal-message').textContent = message;
+            
+            const closeButton = $('#modal-close-button');
+            closeButton.textContent = isSuccess ? "Câu tiếp theo" : "Đã hiểu";
+
+            $('#result-modal').classList.remove('hidden');
+        }
+        
+        function handleModalClose() {
+            $('#result-modal').classList.add('hidden');
+            
+            if ($('#modal-title').textContent === 'Chính xác!' && currentSentenceIndex < SENTENCES.length) {
+                setInteractivity(true);
+                loadWord(currentSentenceIndex);
+            }
+        }
+        
+        function resetCurrentWord() {
+            loadWord(currentSentenceIndex);
+            $('#status-message').textContent = '🔄 Đã xáo trộn lại. Sắp xếp các từ.';
+            $('#status-message').className = 'h-8 text-xl font-bold mt-2 text-gray-600';
+        }
+
+        function finishGame() {
+            stopTimer();
+            const finalTime = $('#timer').textContent;
+            
+            if (speechSynth.speaking) {
+                speechSynth.cancel();
+            }
+
+            $('#drop-zone-container').innerHTML = '';
+            $('#word-bank').innerHTML = '';
+            $('#action-area').innerHTML = '';
+            
+            showModal('🎉', 'Hoàn thành!', `Chúc mừng! Bạn đã hoàn thành tất cả ${SENTENCES.length} câu trong thời gian: ${finalTime}.`, false);
+            $('#modal-close-button').textContent = "Chơi lại";
+            $('#modal-close-button').onclick = () => window.location.reload();
+            
+            $('#progress').textContent = 'HOÀN THÀNH!';
+        }
+
+        // --- INIT ---
+
+        function initGame() {
+            startTimer();
+            loadWord(currentSentenceIndex);
+            
+            $('#check-button').addEventListener('click', checkWord);
+            $('#reset-button').addEventListener('click', resetCurrentWord);
+            $('#speak-button').addEventListener('click', speakCurrentSentence);
+            $('#modal-close-button').addEventListener('click', handleModalClose);
+        }
+
+        window.onload = initGame;
+    </script>
+</body>
+</html>
